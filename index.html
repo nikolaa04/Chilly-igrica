@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Chilly Rider</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1b1030;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const IME = "Goran “Chilly” Ilić";
+const c = document.getElementById('c'), x = c.getContext('2d');
+let W, H, S, G;
+function resize(){
+  const d = devicePixelRatio || 1;
+  c.width = innerWidth*d; c.height = innerHeight*d;
+  S = Math.min(c.width/400, c.height/560);
+  W = c.width/S; H = c.height/S; G = H-110;
+}
+addEventListener('resize', resize); resize();
+
+let best = 0; try{ best = +localStorage.getItem('jahac') || 0 }catch(e){}
+let state='start', p, items, t, speed, score, beer, turbo, lives, hurt, next, dist=0, msg='', msgT=0, ac;
+function reset(){
+  p={y:0,v:0,jumps:0}; items=[]; t=0; speed=260; score=0; beer=0; turbo=0; lives=3; hurt=0; next=1; msg='';
+}
+reset();
+function beep(f,d,type='square',to=f){
+  if(!ac) return;
+  const o=ac.createOscillator(), g=ac.createGain(), n=ac.currentTime;
+  o.type=type; o.frequency.setValueAtTime(f,n); o.frequency.exponentialRampToValueAtTime(to,n+d);
+  g.gain.setValueAtTime(.08,n); g.gain.exponentialRampToValueAtTime(.001,n+d);
+  o.connect(g).connect(ac.destination); o.start(); o.stop(n+d);
+}
+let overAt=0;
+function press(){
+  if(!ac){ try{ ac=new (window.AudioContext||window.webkitAudioContext)() }catch(e){} }
+  if(state!=='play'){
+    if(performance.now()-overAt<700) return;
+    reset(); state='play'; return;
+  }
+  if(p.jumps<2){ p.v=620; p.jumps++; beep(120,.2,'sawtooth',420) }
+}
+addEventListener('pointerdown', e=>{e.preventDefault(); press()});
+addEventListener('keydown', e=>{ if(e.code==='Space'&&!e.repeat) press() });
+
+function say(s){ msg=s; msgT=1.4 }
+function update(dt){
+  t+=dt; speed=Math.min(520,260+t*4);
+  const sp = speed*(turbo>0?1.6:1);
+  dist+=sp*dt;
+  p.v-=1700*dt; p.y+=p.v*dt;
+  if(p.y<=0){p.y=0;p.v=0;p.jumps=0}
+  turbo=Math.max(0,turbo-dt); hurt=Math.max(0,hurt-dt); msgT-=dt; next-=dt;
+  if(next<=0){
+    const r=Math.random();
+    if(r<.45){ items.push({k:['cone','barrel','boss'][Math.random()*3|0],x:W+40,y:0}); next=1.1+Math.random()*.6 }
+    else { items.push({k:r<.7?'beer':r<.86?'cig':'chili',x:W+40,y:Math.random()<.5?15:110}); next=.55+Math.random()*.4 }
+  }
+  for(const i of items){
+    i.x-=sp*dt;
+    const bad=!['beer','cig','chili'].includes(i.k);
+    const hit = bad ? Math.abs(i.x-90)<38 && p.y<38
+                    : Math.abs(i.x-95)<42 && i.y>p.y-25 && i.y<p.y+105;
+    if(!hit||i.dead) continue;
+    i.dead=true;
+    if(i.k==='beer'){ score+=10; beer++; beep(500,.12,'sine',900);
+      if(beer>=5){beer=0;turbo=5;say('PIVSKI TURBO!');beep(200,.6,'sawtooth',1200)} }
+    else if(i.k==='chili'){ score+=15; turbo=Math.max(turbo,3); say('LJUTOOO! 🔥'); beep(300,.4,'sawtooth',1500) }
+    else if(i.k==='cig'){ score+=5; say('Pauza za pljugu'); beep(700,.08) }
+    else if(turbo>0){ score+=20; say('RAZBIO!'); beep(90,.2) }
+    else if(hurt<=0){
+      lives--; hurt=1.3; beep(200,.4,'sawtooth',40);
+      if(navigator.vibrate) navigator.vibrate(200);
+      say(i.k==='boss'?'Šef: "Gde si ti?!"':'JAOOO!');
+      if(lives<=0){ state='over'; overAt=performance.now();
+        if(score>best){best=score; try{localStorage.setItem('jahac',best)}catch(e){}} }
+    }
+  }
+  items=items.filter(i=>!i.dead&&i.x>-60);
+}
+
+function R(a,b,w,h,col,r=0){x.fillStyle=col;x.beginPath();x.roundRect?x.roundRect(a,b,w,h,r):x.rect(a,b,w,h);x.fill()}
+function C(a,b,r,col){x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+function L(pts,col,w){x.strokeStyle=col;x.lineWidth=w;x.lineCap=x.lineJoin='round';x.beginPath();pts.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.stroke()}
+function T(s,a,b,size,col='#fff'){
+  x.font=`900 ${size}px Impact,"Arial Black",sans-serif`;x.textAlign='center';
+  x.lineWidth=size/6;x.strokeStyle='#1b1030';x.lineJoin='round';x.strokeText(s,a,b);x.fillStyle=col;x.fillText(s,a,b);
+}
+function face(a,b){ // ćela, brkovi, plave oči
+  C(a-19,b+2,6,'#d9906f'); C(a,b,20,'#e8a583'); C(a-5,b-11,5,'#f6c8ab');
+  C(a+5,b-3,3.5,'#fff'); C(a+14,b-3,3.5,'#fff'); C(a+6,b-3,1.8,'#2670b8'); C(a+15,b-3,1.8,'#2670b8');
+  L([[a+1,b-8],[a+8,b-9]],'#8a5a3c',2); L([[a+13,b-9],[a+18,b-7]],'#8a5a3c',2);
+  L([[a+12,b-1],[a+20,b+5],[a+15,b+5]],'#b8735a',2);
+  L([[a+6,b+10],[a+12,b+13],[a+18,b+10]],'#8a4a3a',2);
+  R(a+15,b+13,17,4,'#fff'); R(a+30,b+13,4,4,'#ff6a1a');
+  for(let i=0;i<3;i++){const k=(dist/60+i)%3; C(a+36-k*14,b+10-k*11,2+k*2,`rgba(230,230,240,${.6-k*.2})`)}
+}
+function wheel(a,b){
+  C(a,b,22,'#111'); C(a,b,13,'#bbb'); C(a,b,9,'#333');
+  const r=dist/22; for(let i=0;i<3;i++){const g=r+i*2.09; L([[a,b],[a+Math.cos(g)*12,b+Math.sin(g)*12]],'#ddd',2)}
+}
+function rider(){
+  x.save(); x.translate(90,G-p.y); x.rotate(-Math.min(.3,Math.max(-.15,p.v/2000)));
+  if(hurt>0&&(hurt*10|0)%2) x.globalAlpha=.35;
+  if(turbo>0) for(let i=0;i<3;i++) C(-55-i*14,-28+Math.sin(dist/15+i)*4,13-i*3,['#fff3a0','#ffb020','#ff4a1a'][i]);
+  wheel(-32,-22); wheel(36,-22);
+  L([[-32,-22],[-5,-30],[36,-22],[22,-60],[16,-66]],'#c9ced6',6);
+  R(-30,-47,56,19,'#141418',8); R(0,-55,28,14,'#d61f2c',7); L([[-20,-20],[-50,-24]],'#999',7);
+  L([[-14,-52],[10,-42],[14,-18]],'#2f4a78',12);
+  L([[13,-27],[14,-15],[25,-14]],'#0b0b0d',11); C(13,-24,3,'#c9ced6');
+  L([[-14,-55],[-2,-86]],'#141418',27);
+  L([[-4,-81],[-13,-61]],'#3a3a45',3); L([[1,-83],[-7,-58]],'#c9ced6',2);
+  C(-13,-73,6,'#d61f2c'); C(-13,-73,2.5,'#ffe08a');
+  L([[-2,-84],[8,-68],[20,-66]],'#222229',11); C(20,-66,6,'#0b0b0d');
+  C(-1,-92,7,'#d61f2c'); L([[-3,-90],[-18,-86+Math.sin(dist/20)*4]],'#d61f2c',5);
+  face(2,-108);
+  R(-68,-52,42,14,'#fff',3); x.font='900 11px Arial,sans-serif'; x.textAlign='center'; x.fillStyle='#c4141c'; x.fillText('CHILLY',-47,-41);
+  x.restore();
+}
+function bubble(a,b){
+  R(a-84,b-22,168,34,'#fff',14); L([[a-30,b+10],[a-44,b+24]],'#fff',7);
+  x.font='900 19px "Arial Black",sans-serif'; x.textAlign='center'; x.fillStyle='#1b1030';
+  x.fillText('Gde ste, ćaci?!',a,b+2);
+}
+function chili(a,b,k){
+  x.save(); x.translate(a,b); x.scale(k,k);
+  L([[7,-13],[5,-1],[-1,7],[-12,12]],'#e81f1f',11); C(7,-13,6,'#e81f1f'); L([[7,-19],[9,-25],[15,-27]],'#3c9a3c',5);
+  x.restore();
+}
+function item(i){
+  const a=i.x, b=G-i.y;
+  if(i.k==='chili') chili(a,b-18,1.2);
+  else if(i.k==='beer'){ R(a-11,b-30,22,30,'#ffb31a',4); R(a-13,b-37,26,10,'#fff',5); L([[a+11,b-23],[a+19,b-18],[a+11,b-9]],'#fff',4) }
+  else if(i.k==='cig'){ R(a-11,b-30,22,30,'#fff',3); R(a-11,b-30,22,11,'#d61f2c',3); R(a-5,b-37,4,8,'#e0a060'); R(a+2,b-37,4,8,'#e0a060') }
+  else if(i.k==='cone'){ L([[a,b-40],[a-14,b-3],[a+14,b-3],[a,b-40]],'#ff7a1a',7); C(a,b-16,7,'#fff'); R(a-22,b-5,44,6,'#ff7a1a') }
+  else if(i.k==='barrel'){ R(a-18,b-42,36,42,'#2f7d5b',7); R(a-19,b-32,38,4,'#123'); R(a-19,b-13,38,4,'#123') }
+  else { R(a-17,b-42,34,42,'#444b66',6); C(a,b-52,14,'#f0b894'); L([[a-10,b-58],[a-3,b-54]],'#000',3); L([[a+10,b-58],[a+3,b-54]],'#000',3); R(a-3,b-40,6,22,'#d61f2c'); T('ŠEF',a,b-3,13) }
+}
+function draw(){
+  x.setTransform(S,0,0,S,0,0);
+  const g=x.createLinearGradient(0,0,0,G); g.addColorStop(0,'#2a1650'); g.addColorStop(.65,'#e2527a'); g.addColorStop(1,'#ffb35c');
+  x.fillStyle=g; x.fillRect(0,0,W,H);
+  C(W*.72,G-90,55,'#ffe08a');
+  R(0,G-70,W,70,'#1f8fa8');
+  for(let i=0;i<9;i++) R(W-((dist*.2+i*97)%(W+60)),G-58+(i%4)*14,34,3,'#8fe0e6',2);
+  R(0,G,W,H-G,'#2b2b33'); T('Ljut kao Chilly, hladan kao pivo',W/2,G+86,18,'#ffb31a'); R(0,G,W,6,'#f4d35e');
+  for(let i=0;i<W/80+2;i++) R(i*80-dist%80,G+48,42,7,'#fff',3);
+  items.forEach(item); rider();
+  if(state==='play'){
+    x.save();
+    T('Bodovi '+score,75,45,24); T('❤'.repeat(lives),W-60,45,26,'#ff4a5a');
+    R(20,60,120,12,'#1b1030',6); R(22,62,116*(turbo>0?turbo/5:beer/5),8,'#ffb31a',4);
+    if(msgT>0) T(msg,W/2,140,30,'#ffe08a');
+    if(t%6>1&&t%6<3) bubble(175,Math.max(190,G-p.y-160));
+    x.restore();
+  } else {
+    R(0,0,W,H,'rgba(27,16,48,.65)');
+    const m=H/2;
+    T(state==='start'?'🌶️ CHILLY RIDER 🌶️':'PAO SI S MOTORA',W/2,m-150,state==='start'?38:36,'#ffe08a');
+    T(state==='start'?'U glavnoj ulozi: '+IME:'Bodovi: '+score+'   Rekord: '+best,W/2,m-108,23);
+    x.save(); x.translate(W/2,m-10); x.scale(2.6,2.6); face(-6,0); x.restore();
+    bubble(W/2,m-72);
+    if(state==='start'){ T('Tapni za skok, dva puta za dupli',W/2,m+90,21); T('5 piva ili 🌶️ = turbo. Beži od šefa!',W/2,m+120,20) }
+    T(state==='start'?'TAPNI DA KRENEŠ':'TAPNI ZA NOVU TURU',W/2,m+175,30,'#ffb31a');
+  }
+}
+let last=0;
+function loop(now){
+  const dt=Math.min(.033,(now-last)/1000); last=now;
+  if(state==='play') update(dt); else dist+=40*dt;
+  draw(); requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
